@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Cube Dash</title>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: sans-serif;
+      background: white;
+    }
+    #menuOverlay, #pauseOverlay, #customizeOverlay {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0,0,0,0.6);
+      color: white;
+      font-size: 28px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      visibility: hidden;
+    }
+    button {
+      margin: 10px;
+      padding: 10px 20px;
+      font-size: 20px;
+      cursor: pointer;
+    }
+    select, input[type=color] {
+      font-size: 20px;
+      margin-top: 10px;
+      padding: 5px;
+    }
+  </style>
+</head>
+<body>
+  <div id="menuOverlay">
+    <h1>Cube Dash</h1>
+    <button id="startBtn">Start Game</button>
+    <button id="customizeBtn">Customize</button>
+    <button id="addSongBtn">Add Song</button>
+    <button id="quitBtn">Quit</button>
+    <input type="file" id="filePicker" accept="audio/*" style="display:none">
+  </div>
+
+  <div id="pauseOverlay">
+    <h1>Paused</h1>
+    <button id="resumeBtn">Resume</button>
+    <button id="restartBtn">Restart</button>
+    <button id="quitPauseBtn">Quit</button>
+  </div>
+
+  <div id="customizeOverlay">
+    <h1>Customize</h1>
+    <label>Pick Player Color: 
+      <input type="color" id="colorPicker" value="#00cc66">
+    </label><br><br>
+    <label>Choose Cosmetic:<br>
+      <select id="cosmeticSelect">
+        <option value="none">None</option>
+        <option value="topHat">Top Hat</option>
+        <option value="blush">Blush</option>
+        <option value="catEars">Cat Ears</option>
+        <option value="halo">Halo</option>
+        <option value="devilHorns">Devil Horns</option>
+        <option value="creeper">Creeper Face</option>
+      </select>
+    </label><br><br>
+    <button id="backBtn">Back</button>
+  </div>
+
+  <audio id="musicPlayer" style="display:none"></audio>
+  <canvas id="game"></canvas>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    // Overlays
+    const menuOverlay = document.getElementById("menuOverlay");
+    const pauseOverlay = document.getElementById("pauseOverlay");
+    const customizeOverlay = document.getElementById("customizeOverlay");
+
+    // Buttons
+    document.getElementById("startBtn").onclick = startGame;
+    document.getElementById("customizeBtn").onclick = () => showOverlay(customizeOverlay);
+    document.getElementById("quitBtn").onclick = () => showOverlay(menuOverlay);
+    document.getElementById("resumeBtn").onclick = togglePause;
+    document.getElementById("restartBtn").onclick = restartGame;
+    document.getElementById("quitPauseBtn").onclick = () => showOverlay(menuOverlay);
+    document.getElementById("backBtn").onclick = () => showOverlay(menuOverlay);
+
+    // Song picker
+    const filePicker = document.getElementById("filePicker");
+    const musicPlayer = document.getElementById("musicPlayer");
+    document.getElementById("addSongBtn").onclick = () => filePicker.click();
+    filePicker.addEventListener("change", e => {
+      const f = e.target.files[0];
+      if (f) {
+        musicFileForNextRound = URL.createObjectURL(f);
+        alert("Song selected! It will play next round.");
+      }
+    });
+
+    // Game state
+    let paused = true;
+    let inGame = false;
+    let playerColor = "#00cc66";
+    let cosmetic = "none";
+    document.getElementById("colorPicker").addEventListener("input", e => {
+      playerColor = e.target.value;
+    });
+    document.getElementById("cosmeticSelect").addEventListener("change", e => {
+      cosmetic = e.target.value;
+    });
+
+    // Music state
+    let musicFileForNextRound = null;
+    let activeMusic = false;
+
+    // Player setup
+    const player = {
+      x: 100,
+      y: canvas.height - 100,
+      size: 50,
+      vy: 0,
+      gravity: 1,
+      jumpPower: -18,
+      jumps: 0
+    };
+
+    let obstacles = [];
+    let birds = [];
+    let hives = [];
+    let bees = [];
+    let frame = 0;
+    let score = 0;
+
+    // Input
+    window.addEventListener("keydown", e => {
+      if (e.code === "Space" || e.code === "ArrowUp") jump();
+      if (e.code === "KeyP" && inGame) togglePause();
+    });
+
+    function jump() {
+      if (!inGame || paused) return;
+      if (player.jumps < 2) {
+        player.vy = player.jumpPower;
+        player.jumps++;
+      }
+    }
+
+    function togglePause() {
+      paused = !paused;
+      pauseOverlay.style.visibility = paused ? "visible" : "hidden";
+    }
+
+    function startGame() {
+      inGame = true;
+      paused = false;
+      hideAllOverlays();
+      restartGame();
+
+      if (musicFileForNextRound) {
+        musicPlayer.src = musicFileForNextRound;
+        musicPlayer.loop = true;
+        musicPlayer.play().catch(()=>{});
+        activeMusic = true;
+      }
+    }
+
+    function restartGame() {
+      obstacles = [];
+      birds = [];
+      hives = [];
+      bees = [];
+      frame = 0;
+      score = 0;
+      player.y = canvas.height - 100;
+      player.vy = 0;
+      player.jumps = 0;
+      paused = false;
+      hideAllOverlays();
+
+      if (activeMusic) {
+        musicPlayer.pause();
+        musicPlayer.currentTime = 0;
+        activeMusic = false;
+        musicFileForNextRound = null;
+      }
+    }
+
+    function gameOver() {
+      alert("Game Over! Your score: " + score);
+      showOverlay(menuOverlay);
+      inGame = false;
+
+      if (activeMusic) {
+        musicPlayer.pause();
+        musicPlayer.currentTime = 0;
+        activeMusic = false;
+        musicFileForNextRound = null;
+      }
+    }
+
+    function showOverlay(overlay) {
+      hideAllOverlays();
+      overlay.style.visibility = "visible";
+      paused = true;
+    }
+
+    function hideAllOverlays() {
+      menuOverlay.style.visibility = "hidden";
+      pauseOverlay.style.visibility = "hidden";
+      customizeOverlay.style.visibility = "hidden";
+    }
+
+    function update() {
+      if (paused || !inGame) return;
+
+      frame++;
+      score++;
+
+      // End game at 500k
+      if (score >= 500000) {
+        alert("Congrats! You reached 500000!");
+        showOverlay(menuOverlay);
+        inGame = false;
+        paused = true;
+        return;
+      }
+
+      // Player physics
+      player.y += player.vy;
+      player.vy += player.gravity;
+
+      if (player.y + player.size >= canvas.height - 50) {
+        player.y = canvas.height - 50 - player.size;
+        player.vy = 0;
+        player.jumps = 0;
+      }
+
+      // Spawn rock spikes
+      if (frame % 90 === 0) {
+        const size = 40 + Math.random() * 30;
+        obstacles.push({
+          x: canvas.width,
+          y: canvas.height - 50,
+          size: size
+        });
+      }
+
+      // Spawn birds only after score 2000
+      if (score > 2000 && frame % 200 === 0) {
+        birds.push({
+          x: canvas.width,
+          y: canvas.height - 200 - Math.random() * 150,
+          w: 50,
+          h: 30
+        });
+      }
+
+      // Spawn hives only after score 9000
+      if (score > 9000 && frame % 400 === 0) {
+        hives.push({ x: canvas.width, y: canvas.height - 80, size: 40 });
+      }
+
+      // Move objects
+      for (let o of obstacles) o.x -= 10;
+      for (let b of birds) b.x -= (score >= 5000 ? 18 : 12); // faster birds after 5000
+      for (let h of hives) h.x -= 10;
+
+      // Bees update
+      for (let bee of bees) {
+        bee.x += bee.vx;
+        bee.y += bee.vy;
+        bee.life--;
+      }
+      bees = bees.filter(b => b.life > 0);
+
+      // Remove offscreen
+      obstacles = obstacles.filter(o => o.x + o.size > 0);
+      birds = birds.filter(b => b.x + b.w > 0);
+      hives = hives.filter(h => h.x + h.size > 0);
+
+      // Collision check spikes
+      for (let o of obstacles) {
+        if (
+          player.x < o.x + o.size &&
+          player.x + player.size > o.x &&
+          player.y + player.size > canvas.height - 50 - o.size
+        ) {
+          gameOver();
+        }
+      }
+
+      // Collision check birds
+      for (let b of birds) {
+        if (
+          player.x < b.x + b.w &&
+          player.x + player.size > b.x &&
+          player.y < b.y + b.h &&
+          player.y + player.size > b.y
+        ) {
+          gameOver();
+        }
+      }
+
+      // Collision check hives
+      for (let h of hives) {
+        if (
+          player.x < h.x + h.size &&
+          player.x + player.size > h.x &&
+          player.y + player.size > h.y
+        ) {
+          // spawn bees
+          for (let i = 0; i < 15; i++) {
+            bees.push({
+              x: h.x, y: h.y,
+              vx: (Math.random() - 0.5) * 15,
+              vy: (Math.random() - 0.5) * 15,
+              life: 360 // ~6 seconds
+            });
+          }
+        }
+      }
+    }
+
+    function drawPlayer() {
+      // Body
+      ctx.fillStyle = playerColor;
+      ctx.fillRect(player.x, player.y, player.size, player.size);
+
+      // Eyes (unless creeper face)
+      if (cosmetic !== "creeper") {
+        ctx.fillStyle = "black";
+        const eyeSize = player.size * 0.15;
+        const eyeY = player.y + player.size * 0.25;
+        ctx.fillRect(player.x + player.size * 0.2, eyeY, eyeSize, eyeSize);
+        ctx.fillRect(player.x + player.size * 0.65, eyeY, eyeSize, eyeSize);
+      }
+
+      // Cosmetics
+      switch (cosmetic) {
+        case "topHat":
+          ctx.fillStyle = "black";
+          const hatWidth = player.size * 0.8;
+          const hatHeight = player.size * 0.4;
+          const brimHeight = player.size * 0.1;
+          ctx.fillRect(player.x + player.size * 0.1, player.y - hatHeight, hatWidth, hatHeight);
+          ctx.fillRect(player.x, player.y - brimHeight, player.size, brimHeight);
+          break;
+        case "blush":
+          ctx.fillStyle = "pink";
+          ctx.beginPath();
+          ctx.arc(player.x + player.size * 0.2, player.y + player.size * 0.75, 6, 0, Math.PI * 2);
+          ctx.arc(player.x + player.size * 0.8, player.y + player.size * 0.75, 6, 0, Math.PI * 2);
+          ctx.fill();
+          break;
+        case "catEars":
+          ctx.fillStyle = playerColor;
+          ctx.beginPath();
+          ctx.moveTo(player.x, player.y);
+          ctx.lineTo(player.x + player.size * 0.2, player.y - player.size * 0.4);
+          ctx.lineTo(player.x + player.size * 0.4, player.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(player.x + player.size, player.y);
+          ctx.lineTo(player.x + player.size * 0.8, player.y - player.size * 0.4);
+          ctx.lineTo(player.x + player.size * 0.6, player.y);
+          ctx.closePath();
+          ctx.fill();
+          break;
+        case "halo":
+          ctx.strokeStyle = "gold";
+          ctx.lineWidth = 5;
+          ctx.beginPath();
+          ctx.arc(player.x + player.size / 2, player.y - 10, player.size * 0.6, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.lineWidth = 1;
+          break;
+        case "devilHorns":
+          ctx.fillStyle = "red";
+          ctx.beginPath();
+          ctx.moveTo(player.x + player.size * 0.2, player.y);
+          ctx.lineTo(player.x + player.size * 0.3, player.y - player.size * 0.4);
+          ctx.lineTo(player.x + player.size * 0.4, player.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(player.x + player.size * 0.8, player.y);
+          ctx.lineTo(player.x + player.size * 0.7, player.y - player.size * 0.4);
+          ctx.lineTo(player.x + player.size * 0.6, player.y);
+          ctx.closePath();
+          ctx.fill();
+          break;
+        case "creeper":
+          ctx.fillStyle = "black";
+          ctx.fillRect(player.x + player.size * 0.2, player.y + player.size * 0.2, 8, 8);
+          ctx.fillRect(player.x + player.size * 0.7, player.y + player.size * 0.2, 8, 8);
+          ctx.fillRect(player.x + player.size * 0.4, player.y + player.size * 0.4, 12, 12);
+          ctx.fillRect(player.x + player.size * 0.35, player.y + player.size * 0.6, 8, 12);
+          ctx.fillRect(player.x + player.size * 0.55, player.y + player.size * 0.6, 8, 12);
+          break;
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Ground
+      ctx.fillStyle = "#444";
+      ctx.fillRect(0, canvas.height - 50, canvas.width, 50);
+
+      if (inGame) {
+        drawPlayer();
+
+        // Rock spikes
+        ctx.fillStyle = "#333";
+        for (let o of obstacles) {
+          ctx.beginPath();
+          ctx.moveTo(o.x, canvas.height - 50);
+          ctx.lineTo(o.x + o.size / 2, canvas.height - 50 - o.size);
+          ctx.lineTo(o.x + o.size, canvas.height - 50);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Birds
+        ctx.fillStyle = "brown";
+        for (let b of birds) {
+          ctx.fillRect(b.x, b.y, b.w, b.h);
+          ctx.fillStyle = "black";
+          ctx.fillRect(b.x + b.w * 0.7, b.y + b.h * 0.3, 5, 5);
+          ctx.fillStyle = "brown";
+        }
+
+        // Hives
+        ctx.fillStyle = "grey";
+        for (let h of hives) {
+          ctx.fillRect(h.x, h.y, h.size, h.size);
+        }
+
+        // Bees
+        ctx.fillStyle = "yellow";
+        for (let bee of bees) {
+          ctx.beginPath();
+          ctx.arc(bee.x, bee.y, 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = "black";
+          ctx.fillRect(bee.x - 3, bee.y - 2, 2, 4);
+          ctx.fillStyle = "yellow";
+        }
+
+        // Score
+        ctx.fillStyle = "black";
+        ctx.font = "24px sans-serif";
+        ctx.fillText("Score: " + score, 20, 40);
+      }
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    showOverlay(menuOverlay);
+    loop();
+  </script>
+</body>
+</html>
+
